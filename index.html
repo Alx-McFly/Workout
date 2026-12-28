@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Séances">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>Mes séances</title>
+<meta name="claude:search" content="Carnet de musculation pour deux séances, Haut du corps et Full Body. On note les charges et répétitions de chaque série, on revoit la dernière séance, on lance un minuteur de repos et on consulte l'historique.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+/* Une colonne pensée pour le téléphone : onglets, exercices, minuteur en bas */
+:root{--bg:#f2f4f5;--card:#fff;--fg:#14191d;--mut:#5d6870;--line:#d8dee2;--acc:#1553c7;--on:#fff;--ok:#dcefe2;--okfg:#17663a;
+--d:"Barlow Condensed","Arial Narrow",sans-serif;--t:"Barlow",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101417;--card:#1a2025;--fg:#eef2f4;--mut:#99a6ae;--line:#2d363d;--acc:#6b9dff;--on:#0b1220;--ok:#17331f;--okfg:#7fd39c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101417;--card:#1a2025;--fg:#eef2f4;--mut:#99a6ae;--line:#2d363d;--acc:#6b9dff;--on:#0b1220;--ok:#17331f;--okfg:#7fd39c;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.4 var(--t)}
+main{max-width:560px;margin:0 auto;padding-block:16px 120px;padding-inline:16px}
+h1{font:700 34px/1 var(--d);margin:0 0 4px}
+h2{font:700 21px/1.15 var(--d);margin:0}
+.mut{color:var(--mut);font-size:14px;margin:0}
+nav{display:flex;gap:6px;margin:14px 0}
+button{font:600 15px var(--t);color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 12px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+nav button{flex:1}
+button.on,.primary{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.ex{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.last{margin:6px 0 8px;font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}
+.set{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,1fr) 48px;gap:8px;align-items:center;margin-top:6px}
+.set span{color:var(--mut);font:600 17px var(--d)}
+input{width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:500 17px var(--t);text-align:center}
+.set.done input{background:var(--ok);color:var(--okfg);border-color:transparent}
+.set.done button{background:var(--ok);color:var(--okfg);border-color:transparent}
+.wide{width:100%;margin-top:6px}
+#timer{position:fixed;left:0;right:0;bottom:0;background:var(--fg);color:var(--bg);padding-block:10px calc(10px + env(safe-area-inset-bottom,0px));padding-inline:16px;display:flex;gap:10px;align-items:center;justify-content:center}
+#timer b{font:700 36px/1 var(--d);font-variant-numeric:tabular-nums;min-width:4ch}
+#timer button{background:transparent;color:var(--bg);border-color:var(--mut)}
+#msg{margin:8px 0;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Mes séances</h1>
+<p class="mut" id="status">Chargement de ton historique…</p>
+<nav id="tabs"></nav>
+<div id="view"></div>
+<p id="msg" role="status"></p>
+</main>
+<div id="timer" hidden><b id="clock"></b><button id="plus">+30 s</button><button id="stop">Arrêter</button></div>
+<script>
+// [id, nom, séries, reps, repos en s, note]
+const DAYS={
+haut:{name:"Haut",ex:[
+["pull","Pull-Ups",4,"4-6",90,"Élastique ou descente en 4 s"],
+["isp","Incline Smith Machine Chest Press",4,"8-10",90],
+["row1","Bench Supported Single Arm Cable Row",3,"10-12 / bras",90],
+["dsp","Dumbbell Shoulder Press",3,"8-10",90],
+["fly","Seated Cable Chest Fly",3,"12-15",60],
+["lat","Cable Lateral Raise",4,"15-20",60],
+["tri","Cable Cross Body Triceps Extension",3,"12-15",60],
+["curl","Dumbbell Biceps Curl",3,"10-12",60]]},
+full:{name:"Full Body",ex:[
+["dips","Dips",4,"4-6",90,"Négatives ou machine assistée"],
+["cp","Chest Press",3,"8-10",90,"Ou Single Arm Incline Chest Press"],
+["lpd","Lat Pulldown",3,"10-12",90],
+["srow","Seated Row",3,"10-12",90],
+["lext","Leg Extension",3,"12-15",0,"Superset : enchaîne avec Leg Curl"],
+["lcurl","Leg Curl",3,"12-15",60,"Repos après les deux exercices"],
+["rpd","Reverse Pec Deck",3,"15-20",60],
+["ham","Single Arm Dumbbell Hammer Curl",3,"10-12",60],
+["utp","Underhand Triceps Pulldown",3,"12-15",60]]}};
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+let tab=read("tab","haut"),draft=read("draft",{}),history=read("history",[]),col=null,ready=false;
+
+function lastFor(day,ex){for(const s of history){if(s.day===day&&s.sets&&s.sets[ex])return s}return null}
+const fmt=sets=>sets.map(x=>(x.kg!==""?x.kg+" kg × ":"")+(x.reps||"?")).join("  ·  ");
+const date=d=>new Date(d).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"});
+
+function render(){
+  const tabs=$("tabs");tabs.textContent="";
+  for(const [k,n] of [["haut","Haut"],["full","Full Body"],["hist","Historique"]]){
+    const b=el("button",tab===k?"on":"",n);b.onclick=()=>{tab=k;write("tab",k);$("msg").textContent="";render()};tabs.append(b)}
+  const v=$("view");v.textContent="";
+  if(tab==="hist"){renderHistory(v);return backup(v)}
+  const day=DAYS[tab],d=draft[tab]||(draft[tab]={});
+  for(const [id,name,n,reps,rest,note] of day.ex){
+    const card=el("section","ex");
+    card.append(el("h2","",name),el("p","mut",n+" × "+reps+" · repos "+(rest?(rest===90?"1:30":"1:00"):"aucun")));
+    if(note)card.append(el("p","mut",note));
+    const last=lastFor(tab,id);
+    card.append(el("p","last",last?"Dernière ("+date(last.date)+") : "+fmt(last.sets[id]):"Pas encore de séance notée"));
+    const rows=d[id]||(d[id]=[]);
+    for(let i=0;i<n;i++){
+      const r=rows[i]||(rows[i]={kg:"",reps:"",done:false});
+      const line=el("div","set"+(r.done?" done":""));
+      line.append(el("span","",i+1));
+      for(const [f,label,mode] of [["kg","kg","decimal"],["reps","reps","numeric"]]){
+        const inp=el("input");inp.id=tab+"-"+id+"-"+i+"-"+f;inp.inputMode=mode;inp.value=r[f];
+        inp.placeholder=last&&last.sets[id][i]&&last.sets[id][i][f]!==""?last.sets[id][i][f]+" "+label:label;
+        inp.setAttribute("aria-label",name+", série "+(i+1)+", "+label);
+        inp.oninput=()=>{r[f]=inp.value.replace(",",".").trim();write("draft",draft)};line.append(inp)}
+      const ok=el("button","","✓");ok.setAttribute("aria-label","Valider la série "+(i+1));ok.setAttribute("aria-pressed",r.done);
+      ok.onclick=()=>{r.done=!r.done;write("draft",draft);line.classList.toggle("done",r.done);ok.setAttribute("aria-pressed",r.done);if(r.done&&rest)startTimer(rest)};
+      line.append(ok);card.append(line)}
+    v.append(card)}
+  const end=el("button","primary wide","Terminer la séance");end.onclick=()=>finish(end);v.append(end);
+}
+
+async function finish(btn){
+  const key=tab,sets={};
+  for(const [id,rows] of Object.entries(draft[key]||{})){
+    const kept=rows.filter(r=>r.done||r.reps!=="").map(r=>({kg:r.kg,reps:r.reps}));
+    if(kept.length)sets[id]=kept}
+  if(!Object.keys(sets).length){$("msg").textContent="Note au moins une série avant de terminer.";return}
+  if(!ready){$("msg").textContent="Ton historique charge encore, réessaie dans quelques secondes.";return}
+  btn.disabled=true;
+  const s={id:String(Date.now()),day:key,date:Date.now(),sets};
+  try{
+    if(col)await col.doc(s.id).set({day:s.day,date:s.date,sets});
+    else{if(!write("history",[s,...history]))throw new Error();history=[s,...history]}
+    delete draft[key];write("draft",draft);render();$("msg").textContent="Séance enregistrée.";
+  }catch(e){btn.disabled=false;$("msg").textContent="Enregistrement impossible. Ta saisie est conservée, réessaie."}
+}
+
+function renderHistory(v){
+  if(!history.length){v.append(el("p","mut","Aucune séance pour l'instant. Note tes séries puis touche « Terminer la séance »."));return}
+  for(const s of history){
+    const day=DAYS[s.day];if(!day)continue;
+    const card=el("section","ex");card.append(el("h2","",day.name+" · "+date(s.date)));
+    for(const [id,name] of day.ex)if(s.sets[id])card.append(el("p","last",name+" : "+fmt(s.sets[id])));
+    const del=el("button","","Supprimer");let armed=false;
+    del.onclick=async()=>{if(!armed){armed=true;del.textContent="Confirmer la suppression";return}
+      try{if(col)await col.doc(s.id).delete();else{history=history.filter(x=>x.id!==s.id);write("history",history);render()}}
+      catch(e){$("msg").textContent="Suppression impossible, réessaie."}};
+    card.append(del);v.append(card)}
+}
+
+function backup(v){
+  const save=el("button","wide","Sauvegarder l'historique (fichier)");
+  save.onclick=()=>{const a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(history)],{type:"application/json"}));a.download="mes-seances-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove()};
+  const pick=el("input");pick.type="file";pick.accept=".json,application/json";pick.hidden=true;
+  const load=el("button","wide","Restaurer une sauvegarde");load.onclick=()=>pick.click();
+  pick.onchange=async()=>{try{
+    const data=JSON.parse(await pick.files[0].text());
+    if(!Array.isArray(data)||!data.every(s=>s&&s.id&&DAYS[s.day]&&s.sets))throw new Error();
+    const all=new Map([...data,...history].map(s=>[s.id,s]));
+    const merged=[...all.values()].sort((a,b)=>b.date-a.date);
+    if(!write("history",merged))throw new Error();
+    history=merged;render();$("msg").textContent="Historique restauré."}
+  catch(e){$("msg").textContent="Ce fichier n'a pas pu être restauré."}};
+  v.append(save,load,pick);
+}
+
+let end=0,tick=0,audio=null;
+function startTimer(sec){
+  try{audio=audio||new AudioContext();audio.resume()}catch(e){}
+  end=Date.now()+sec*1000;$("timer").hidden=false;clearInterval(tick);tick=setInterval(paint,250);paint()}
+function paint(){
+  const s=Math.max(0,Math.ceil((end-Date.now())/1000));
+  $("clock").textContent=s?Math.floor(s/60)+":"+String(s%60).padStart(2,"0"):"Go !";
+  if(!s){clearInterval(tick);try{const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();o.stop(audio.currentTime+.4)}catch(e){}try{navigator.vibrate(300)}catch(e){}}}
+$("plus").onclick=()=>{startTimer(Math.max(0,Math.ceil((end-Date.now())/1000))+30)};
+$("stop").onclick=()=>{clearInterval(tick);$("timer").hidden=true};
+
+// Les champs déjà remplis ne sont pas reconstruits pendant la saisie
+function refresh(){if(!(document.activeElement&&document.activeElement.tagName==="INPUT"))render()}
+function local(msg){col=null;ready=true;history=read("history",[]);$("status").textContent=msg;refresh()}
+render();
+local("Historique enregistré sur ce téléphone uniquement.");
+</script>
+</body>
+</html>
